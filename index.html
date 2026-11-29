@@ -432,6 +432,14 @@ td.ck{text-align:center;font-weight:700}
 <div class="box" id="cdb" style="margin-top:18px"></div>
 <div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:10px"><button type="button" class="chip" id="cdall">Ver todas as anotações</button><button type="button" class="chip" id="cdcp">Copiar todas as anotações</button><span id="cdmsg" class="note" style="align-self:center"></span></div>
 <div id="cdlist"></div>
+<div class="box" id="cdsync" style="margin-top:22px">
+<h3>Levar meu progresso para outro aparelho</h3>
+<p style="margin:0 0 8px">Leva junto as anotações e os livros lidos, as fichas de estudo e os seus recordes no quiz. Pela página do Claude, as anotações já aparecem sozinhas em todos os aparelhos; use isto para as fichas e o quiz, ou para a versão do GitHub, que guarda tudo só no navegador.</p>
+<ol style="padding-left:1.2em;margin:0 0 10px"><li>No aparelho onde está o progresso: <b>Baixar arquivo</b> ou <b>Copiar código</b>.</li><li>No outro aparelho: abra o arquivo ou cole o código e toque em <b>Importar</b>. Nada é apagado: o que já existe nos dois lados é juntado.</li></ol>
+<div style="display:flex;flex-wrap:wrap;gap:10px"><button type="button" class="chip" id="exfile">Baixar arquivo</button><button type="button" class="chip" id="excode">Copiar código</button><label class="chip" style="cursor:pointer">Abrir arquivo<input type="file" id="imfile" accept=".json,.txt,application/json,text/plain" style="position:absolute;opacity:0;width:1px;height:1px"></label></div>
+<div class="cdform" style="margin-top:10px"><textarea id="imcode" placeholder="Ou cole aqui o código do outro aparelho" aria-label="Código de progresso" style="min-height:70px"></textarea><div><button type="button" class="pri" id="imgo">Importar código</button></div></div>
+<p id="exmsg" class="note" role="status" style="margin:8px 0 0"></p>
+</div>
 </div></section>
 
 <section class="band" id="guia" style="background:var(--tint)"><div class="wrap">
@@ -1383,6 +1391,26 @@ const cText=()=>B.map(b=>{const ns=cByBook(b[0]).reverse();return ns.length?`== 
 const cAll=raw=>{const L=$("cdlist");L.dataset.open="1";if(raw){L.innerHTML=`<textarea readonly style="width:100%;min-height:240px;margin-top:10px;font:inherit">${cesc(cText())}</textarea>`;return}
 const bs=B.filter(b=>cByBook(b[0]).length);L.innerHTML=bs.length?bs.map(b=>`<div class="box"><h3 style="margin:0">${cesc(b[0])}</h3>${cByBook(b[0]).reverse().map(([k,n])=>`<div class="cdnote"><div class="meta">${n.r?`<b>${cesc(ABR[b[0]]||b[0])} ${cesc(n.r)}</b> · `:""}${cDate(n.c)}</div><p>${cesc(n.t)}</p><button type="button" data-ed="${cesc(k)}">Editar</button></div>`).join("")}</div>`).join(""):'<p class="note">Ainda não há anotações.</p>'};
 cLocalLoad();cRender();
+const exData=()=>({app:"linha-do-tempo-biblica",v:1,em:new Date().toISOString(),caderno:{notes:CS.notes,lidos:[...CS.lidos]},fichas:fdata,quiz:qbest()});
+const exEnc=o=>{const u=new TextEncoder().encode(JSON.stringify(o));let s="";for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return "BLT1:"+btoa(s)};
+const exDec=t=>{t=t.trim();if(t.startsWith("{"))return JSON.parse(t);const m=t.replace(/\s+/g,"").match(/^BLT1:(.+)$/);if(!m)throw 0;const b=atob(m[1]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return JSON.parse(new TextDecoder().decode(u))};
+const exMsg=t=>{$("exmsg").textContent=t};
+const exImport=async d=>{if(!d||d.app!=="linha-do-tempo-biblica"||typeof d!=="object")throw 0;
+let nN=0,nL=0,nF=0;const ch=[];
+const c=d.caderno||{};if(c.notes&&typeof c.notes==="object")for(const [k,v] of Object.entries(c.notes)){if(!/^n[a-z0-9]{1,40}$/.test(k)||!v||typeof v.b!=="string"||typeof v.t!=="string"||!B.some(b=>b[0]===v.b))continue;const cur=CS.notes[k];const nv={b:v.b,r:String(v.r||"").slice(0,60),t:v.t.slice(0,20000),c:String(v.c||""),u:String(v.u||v.c||"")};if(!cur||(nv.u>(cur.u||""))){CS.notes[k]=nv;ch.push(k);nN++}}
+let lch=false;if(Array.isArray(c.lidos))c.lidos.forEach(b=>{if(typeof b==="string"&&B.some(x=>x[0]===b)&&!CS.lidos.has(b)){CS.lidos.add(b);nL++;lch=true}});
+if(d.fichas&&typeof d.fichas==="object"){for(const [k,v] of Object.entries(d.fichas)){if(typeof v!=="string"||!v.trim()||k.length>200)continue;const cur=fdata[k];if(!cur||!cur.trim()){fdata[k]=v;nF++}else if(cur!==v&&!cur.includes(v)){fdata[k]=cur+"\n\n— importado —\n"+v;nF++}}try{localStorage.setItem("blt-fichas",JSON.stringify(fdata))}catch(e){}}
+if(d.quiz&&typeof d.quiz==="object"){const q=qbest();for(const [k,v] of Object.entries(d.quiz))if((k==="all"||QT[k])&&typeof v==="number"&&v>(q[k]||0))q[k]=Math.min(100,v);try{localStorage.setItem("blt-quiz",JSON.stringify(q))}catch(e){}}
+cRender();try{fset()}catch(e){}
+if(CS.mode==="db"){for(const k of ch){try{await CS.ref.doc(k).set(CS.notes[k])}catch(e){}}if(lch){try{await CS.ref.doc("progresso").set({lidos:[...CS.lidos]})}catch(e){}}}else cLocalSave();
+exMsg(`Importado: ${nN} anotação(ões), ${nL} livro(s) lido(s), ${nF} ficha(s) e os recordes do quiz.`)};
+$("excode").addEventListener("click",()=>{const t=exEnc(exData());(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>exMsg("Código copiado. Cole no outro aparelho, no campo abaixo, e toque em Importar código."),()=>{$("imcode").value=t;$("imcode").select();exMsg("Selecione o código no campo abaixo e copie.")})});
+$("exfile").addEventListener("click",async()=>{const name="meu-progresso-biblico-"+new Date().toISOString().slice(0,10)+".json",data=JSON.stringify(exData());
+let dl=null;try{dl=window.claude&&window.claude.use?await window.claude.use("downloads"):null}catch(e){}
+if(dl){try{await dl.save({filename:name,data});exMsg("Arquivo salvo: "+name);return}catch(e){exMsg("O arquivo não foi salvo. Tente de novo ou use Copiar código.");return}}
+try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"application/json"}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);exMsg("Arquivo baixado: "+name)}catch(e){exMsg("Não foi possível baixar aqui. Use Copiar código.")}});
+$("imfile").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];if(!f)return;if(f.size>5e6){exMsg("Arquivo grande demais.");return}const r=new FileReader();r.onload=async()=>{try{await exImport(exDec(String(r.result)))}catch(x){exMsg("Esse arquivo não é um progresso desta página.")}e.target.value=""};r.readAsText(f)});
+$("imgo").addEventListener("click",async()=>{const t=$("imcode").value;if(!t.trim()){$("imcode").focus();return}try{await exImport(exDec(t));$("imcode").value=""}catch(x){exMsg("Código inválido. Confira se copiou o código inteiro.")}});
 (async()=>{const st=$("cdst");const local="Suas anotações estão salvas só neste navegador. Abra a página pelo Claude, com sua conta, para guardá-las na nuvem.";
 const db=window.claude&&window.claude.use?await window.claude.use("db").catch(()=>null):null;const us=db?await window.claude.use("user").catch(()=>null):null;const id=us?await us.id().catch(()=>null):null;
 if(!db||!id){st.textContent=local;return}
